@@ -2535,7 +2535,7 @@ window.simpanPengecualian = function() {
 }
 
 // ==========================================
-// 1. RENDER KAS SEKOLAH (V5.2 SMART-SYNC - ANTI SELISIH, EDIT & SUB-KATEGORI)
+// 1. RENDER KAS SEKOLAH (V5.3 SMART-SYNC - ANTI SELISIH, EDIT, SUB-KATEGORI & FIX BUG ORPHAN)
 // ==========================================
 function renderKasSekolah() {
     let d = dataKeuanganGlobal; 
@@ -2785,7 +2785,7 @@ function bersihkanUangKeAngka(str) {
     return Number(str.toString().replace(/[^0-9]/g, '')) || 0;
 }
 
-// 1. Tombol Tambah Baru (Pastikan Tombol Bapak Memanggil Fungsi Ini)
+// 1. Tombol Tambah Baru (BUG FIXED: MENGISI DROPDOWN PETUGAS SECARA OTOMATIS)
 window.bukaModalTambahKas = function() {
     window.idEditKas = null; // Reset Status ke Mode Tambah Baru
     $('#inpKasTgl').val(new Date().toISOString().split('T')[0]);
@@ -2793,6 +2793,28 @@ window.bukaModalTambahKas = function() {
     $('#inpKasSubSpesifikasi').val(''); // Reset kolom Sub Kategori baru
     $('#inpKasNominal').val('');
     $('#inpKasKet').val('');
+    
+    // PERBAIKAN BUG: Wajib mengisi Dropdown Petugas di dalam Modal
+    let optPetugas = '';
+    if (dataKeuanganGlobal && dataKeuanganGlobal.mapAktif) {
+        for(let key in dataKeuanganGlobal.mapAktif) {
+            let node = dataKeuanganGlobal.mapAktif[key];
+            optPetugas += `<option value="${node.pet}|||${node.ids.join(',')}">${node.pet} (Masa Bakti: ${node.range})</option>`;
+        }
+    }
+    $('#inpKasPetugas').html(optPetugas);
+
+    // Otomatis memilih petugas sesuai filter tabel saat ini (Jika bukan Global)
+    let curFilter = $('#filterKasPetugas').val();
+    if(curFilter && curFilter !== 'Semua' && !curFilter.startsWith('ARSIP')) {
+        let parts = curFilter.split('|||');
+        if(parts.length >= 3) {
+            let targetAuto = `${parts[1]}|||${parts[2]}`;
+            if ($(`#inpKasPetugas option[value="${targetAuto}"]`).length > 0) {
+                $('#inpKasPetugas').val(targetAuto);
+            }
+        }
+    }
     
     if(typeof bukaModalAman === 'function') bukaModalAman('modalTambahKas');
     else $('#modalTambahKas').modal('show');
@@ -2811,6 +2833,23 @@ window.editPengeluaranKas = function(id) {
     window.idEditKas = id; // Kunci Status Menjadi Mode Edit!
     $('#inpKasTgl').val(p[1]);
     
+    // PERBAIKAN BUG: Isi Opsi Petugas dan Otomatis Pilih
+    let optPetugas = '';
+    if (d && d.mapAktif) {
+        for(let key in d.mapAktif) {
+            let node = d.mapAktif[key];
+            optPetugas += `<option value="${node.pet}|||${node.ids.join(',')}">${node.pet} (Masa Bakti: ${node.range})</option>`;
+        }
+    }
+    $('#inpKasPetugas').html(optPetugas);
+    
+    // Pastikan data lama (terutama arsip) tetap bisa terpilih
+    let valLama = `${p[2]}|||${p[6]}`;
+    if ($(`#inpKasPetugas option[value="${valLama}"]`).length === 0) {
+        $('#inpKasPetugas').append(`<option value="${valLama}">${p[2]} (Masa Bakti Lama)</option>`);
+    }
+    $('#inpKasPetugas').val(valLama);
+
     // Pilih Opsi Kategori
     if ($(`#inpKasSpesifikasi option[value="${p[3]}"]`).length === 0) {
         $('#inpKasSpesifikasi').append(`<option value="${p[3]}">${p[3]}</option>`);
@@ -2834,24 +2873,20 @@ window.prosesSimpanKas = function() {
     let subSpec = $('#inpKasSubSpesifikasi').val() || ''; // MENANGKAP VALUE SUB KATEGORI
     let nom = bersihkanUangKeAngka($('#inpKasNominal').val());
     let ket = $('#inpKasKet').val() || '-';
+    let valPetugas = $('#inpKasPetugas').val();
     
+    // Validasi ekstra ketat
+    if(!valPetugas) return notifikasiAman("Silakan pilih Petugas (Masa Bakti) terlebih dahulu di dalam modal!", "warning");
     if(!tgl || !spec || nom === 0) return notifikasiAman("Tolong lengkapi Tanggal, Kategori Utama, dan Nominal!", "warning");
     
+    // Memecah pilihan petugas yang dipilih dari dropdown Modal
+    let [pet, tpPengeluaran] = valPetugas.split('|||');
+
     Swal.fire({title:'Menyimpan Data...', didOpen:()=>Swal.showLoading()});
     
     // Jika window.idEditKas ada isinya, berarti UPDATE. Jika kosong, berarti TAMBAH BARU.
     let id = window.idEditKas || 'KAS_' + Date.now(); 
-    let pet = currentUser.nama.toString().trim(); 
     
-    // Tanamkan ID TP sesuai filter yang sedang aktif di Dropdown Bendahara
-    let pFilterRaw = $('#filterKasPetugas').val() || 'Semua';
-    let tpPengeluaran = "";
-    if (pFilterRaw !== 'Semua') {
-        let [zone, petFilter, tpIdsStr] = pFilterRaw.split('|||');
-        tpPengeluaran = tpIdsStr; // Kunci pengeluaran ini untuk TP tertentu
-        if(petFilter) pet = petFilter; // Sesuaikan nama petugas database
-    }
-
     // SIMPAN SUB KATEGORI DI INDEX KE-7 (PALING BELAKANG)
     let dataSimpan = [id, tgl, pet, spec, nom, ket, tpPengeluaran, subSpec];
     
